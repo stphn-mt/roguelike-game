@@ -1,19 +1,96 @@
-import numpy as np
-from tcod.console import Console
+from __future__ import annotations
 
+from typing import Iterable, Iterator, Optional, TYPE_CHECKING
+
+import numpy as np #type: ignore
+from tcod.console import Console
+"""
+FutureWarning: tcod.Console is deprecated.
+Replace 'tcod.Console' with 'tcod.console.Console'
+"""
+from entity import Actor
 import tile_types
 
+if TYPE_CHECKING:
+    from engine import Engine
+    from entity import Entity
+
 class GameMap:
-    def __init__(self, width:int, height: int):
+    def __init__(
+        self, engine: Engine, width:int, height: int, entities: Iterable[Entity] = ()
+    ):
+        self.engine = engine
         self.width, self.height = width, height
-        #create 2D array filed with tile_types.floor
-        self.tiles = np.full((width, height), fill_value=tile_types.floor, order="F")
-        #demonstrate creating walls
-        self.tiles[30:33, 22] = tile_types.wall
+        self.entities = set(entities)
+        #fill with wall, carve out rooms
+        self.tiles = np.full((width, height), fill_value=tile_types.wall, order="F")
+
+       
+        self.visible = np.full(
+            (width, height), fill_value=False, order="F"
+        ) #tiles player can currently see
+        self.explored = np.full(
+            (width, height), fill_value=False, order="F"
+        ) #prev seen tiles
+
+    @property
+    def actors(self) -> Iterator[Actor]:
+        """Iterate over this maps living actors."""
+        yield from (
+            entity
+            for entity in self.entities
+            if isinstance(entity, Actor) and entity.is_alive
+        )
+
+    def get_blocking_entity_at_location(
+        self, location_x:int, location_y: int
+    ) -> Optional[Entity]:
+        for entity in self.entities:
+            if (
+                entity.blocks_movement 
+                and entity.x == location_x 
+                and entity.y == location_y
+            ):
+                return entity
+            
+        
+        return None
+
+    def get_actor_at_location(self, x: int, y:int) -> Optional[Actor]:
+        for actor in self.actors:
+            if actor.x == x and actor.y == y:
+                return actor
+        
+        return None
+    
 
     def in_bounds(self, x: int, y: int) -> bool:
         """Return true if x,y are inside of the bounds of this map"""
         return 0 <= x < self.width and 0 <= y< self.height
+
     #renders entire map more quickly than if using console.print
     def render(self, console: Console)->None:
-        console.tiles_rgb[0:self.width, 0:self.height] = self.tiles["dark"]
+        """
+        Renders the map.
+
+        If a tile is in 'visible' array, draw it with 'light' colors.
+        if not, but in the 'explored' array, draw with 'dark' colors.
+        else, default 'SHROUD'.
+        """
+        console.tiles_rgb[0:self.width, 0:self.height] = np.select( #from 0 to width&height
+            condlist=[self.visible, self.explored], #np.select allows conditional selection
+            choicelist=[self.tiles["light"], self.tiles["dark"]], #if self.visible->light
+            default=tile_types.SHROUD,
+        )
+
+        entities_sorted_for_rendering = sorted(
+            self.entities, key=lambda x: x.render_order.value
+        )
+
+        for entity in entities_sorted_for_rendering:
+            #only print entities in FOV
+            if self.visible[entity.x, entity.y]:
+                console.print(
+                    x=entity.x, y=entity.y, string=entity.char, fg=entity.color
+                )
+        
