@@ -8,7 +8,7 @@ from tcod.console import Console
 FutureWarning: tcod.Console is deprecated.
 Replace 'tcod.Console' with 'tcod.console.Console'
 """
-from entity import Actor
+from entity import Actor, Item
 import tile_types
 
 if TYPE_CHECKING:
@@ -32,6 +32,9 @@ class GameMap:
         self.explored = np.full(
             (width, height), fill_value=False, order="F"
         ) #prev seen tiles
+    @property
+    def gamemap(self) -> GameMap:
+        return self
 
     @property
     def actors(self) -> Iterator[Actor]:
@@ -41,6 +44,11 @@ class GameMap:
             for entity in self.entities
             if isinstance(entity, Actor) and entity.is_alive
         )
+    
+    @property
+    def items(self) -> Iterator[Item]:
+        yield from (entity for entity in self.entities if isinstance(entity, Item))
+        
 
     def get_blocking_entity_at_location(
         self, location_x:int, location_y: int
